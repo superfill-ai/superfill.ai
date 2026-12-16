@@ -1,7 +1,7 @@
 {
   "name": "superfill.ai",
   "description": "AI-powered form filling browser extension",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "author": {
     "email": "mihirpandey.13@gmail.com",
@@ -15,7 +15,7 @@
     "build:firefox": "wxt build -b firefox",
     "build:safari": "wxt build -b safari",
     "zip": "wxt zip",
-    "zip:firefox": "wxt zip -b firefox",
+    "zip:firefox": "python3 scripts/firefox_release.py package",
     "zip:safari": "wxt zip -b safari",
     "type-check": "tsc --noEmit",
     "postinstall": "wxt prepare && bun run copy-pdfjs-worker",
