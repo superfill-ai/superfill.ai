@@ -1,3 +1,4 @@
+import { browser } from "wxt/browser";
 import { MIN_FIELD_QUALITY } from "@/lib/autofill/constants";
 import { contentAutofillMessaging } from "@/lib/autofill/content-autofill-messaging";
 import {
@@ -33,6 +34,27 @@ const ignoredTypes = new Set([
   "color",
   "range",
 ]);
+
+// Read closed roots only from the isolated content script. The page must
+// retain its native attachShadow behavior, including for verification widgets.
+function getShadowRoot(element: Element): ShadowRoot | null {
+  const open = element.shadowRoot;
+  if (open || !(element instanceof HTMLElement)) return open;
+
+  try {
+    if (browser?.dom?.openOrClosedShadowRoot) {
+      return browser.dom.openOrClosedShadowRoot(element);
+    }
+    // Firefox exposes the root as a read-only property in content scripts.
+    if ("openOrClosedShadowRoot" in element) {
+      const root = element.openOrClosedShadowRoot;
+      return root instanceof ShadowRoot ? root : null;
+    }
+  } catch {
+    // A restricted host should not prevent scanning the rest of the form.
+  }
+  return null;
+}
 
 const createFrameScope = (): string => {
   const prefix = window.self === window.top ? "main" : "child";
@@ -134,7 +156,7 @@ export class FormDetectionService {
 
   private detectAll(): DetectedForm[] {
     const forms: DetectedForm[] = [];
-    const formElements = this.findFormElements();
+    const formElements = Array.from(document.querySelectorAll("form"));
 
     for (const formElement of formElements) {
       const formOpid =
@@ -275,22 +297,6 @@ export class FormDetectionService {
     }
   }
 
-  private findFormElements(): HTMLFormElement[] {
-    const forms: HTMLFormElement[] = [];
-    const walker = this.createTreeWalker(
-      document.documentElement,
-      (node) => node.nodeName === "FORM",
-    );
-
-    let node: Node | null = walker.nextNode();
-    while (node) {
-      forms.push(node as HTMLFormElement);
-      node = walker.nextNode();
-    }
-
-    return forms;
-  }
-
   private findFieldsInForm(form: HTMLFormElement): DetectedField[] {
     const fields: DetectedField[] = [];
 
@@ -320,9 +326,7 @@ export class FormDetectionService {
     existingForms: HTMLFormElement[],
   ): DetectedField[] {
     const fields: DetectedField[] = [];
-    const walker = this.createTreeWalker(document.documentElement, (node) =>
-      this.isFieldElement(node),
-    );
+    const walker = this.createFieldWalker(document.documentElement);
 
     let node: Node | null = walker.nextNode();
     while (node) {
@@ -361,17 +365,12 @@ export class FormDetectionService {
     return field;
   }
 
-  private createTreeWalker(
-    root: Node,
-    acceptNode: (node: Node) => boolean,
-  ): TreeWalker {
+  private createFieldWalker(root: Node): TreeWalker {
     return document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
       acceptNode: (node) => {
-        const element = node as Element;
-        if (element.shadowRoot) {
-          this.traverseShadowRoot(element.shadowRoot);
-        }
-        return acceptNode(node)
+        const shadowRoot = getShadowRoot(node as Element);
+        if (shadowRoot) this.traverseShadowRoot(shadowRoot);
+        return this.isFieldElement(node)
           ? NodeFilter.FILTER_ACCEPT
           : NodeFilter.FILTER_SKIP;
       },
@@ -379,21 +378,7 @@ export class FormDetectionService {
   }
 
   private traverseShadowRoot(shadowRoot: ShadowRoot): void {
-    const walker = document.createTreeWalker(
-      shadowRoot,
-      NodeFilter.SHOW_ELEMENT,
-      {
-        acceptNode: (node) => {
-          const element = node as Element;
-          if (element.shadowRoot) {
-            this.traverseShadowRoot(element.shadowRoot);
-          }
-          return this.isFieldElement(node)
-            ? NodeFilter.FILTER_ACCEPT
-            : NodeFilter.FILTER_SKIP;
-        },
-      },
-    );
+    const walker = this.createFieldWalker(shadowRoot);
 
     let node: Node | null = walker.nextNode();
     while (node) {
