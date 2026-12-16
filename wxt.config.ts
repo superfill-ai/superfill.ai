@@ -8,28 +8,28 @@ import { APP_NAME } from "./src/constants";
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   srcDir: "./src",
-  vite: () => {
+  vite: ({ browser }) => {
     return {
       plugins: [tailwindcss(), babel({ presets: [reactCompilerPreset()] })],
       build: {
+        ...(browser === "firefox" ? { minify: false } : {}),
         modulePreload: { polyfill: false },
       },
     };
   },
-  manifest: ({ manifestVersion, mode }) => {
+  manifest: ({ browser, manifestVersion, mode }) => {
     const isDev = mode === "development";
     const allowLocalhost = isDev ? " http://localhost:3000" : "";
 
     const baseManifest = {
       name: APP_NAME,
-      version: "1.0.2",
+      version: "1.0.3",
       description: "AI-powered form filling browser extension",
       permissions: [
         "activeTab",
         "storage",
-        "offscreen",
         "contextMenus",
-        "debugger",
+        ...(browser === "firefox" ? [] : (["offscreen", "debugger"] as const)),
       ],
       host_permissions: [
         "https://api.openai.com/*",

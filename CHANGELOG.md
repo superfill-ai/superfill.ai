@@ -1,5 +1,11 @@
 # superfill.ai
 
+## 1.0.3
+
+### Patch Changes
+
+- Disable Firefox build minification, remove two unsupported permissions and verify that the submitted source rebuilds every file in the Firefox package.
+
 ## 1.0.2
 
 ### Patch Changes

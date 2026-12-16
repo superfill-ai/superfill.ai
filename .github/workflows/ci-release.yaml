@@ -2,58 +2,95 @@ name: Release
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/ci-release.yaml
+      - scripts/**
+      - tests/test_firefox_release.py
+      - .gitignore
+      - bun.lock
+      - package.json
+      - wxt.config.ts
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.5"
+  NODE_VERSION: "26.13.1"
 
 jobs:
-  submit:
+  verify-firefox:
+    if: github.event_name == 'pull_request'
     runs-on: blacksmith-2vcpu-ubuntu-2404-arm
-    env:
-      WXT_WEBSITE_URL: ${{ secrets.WXT_WEBSITE_URL }}
-      WXT_SUPABASE_URL: ${{ secrets.WXT_SUPABASE_URL }}
-      WXT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.WXT_SUPABASE_PUBLISHABLE_KEY }}
     steps:
       - uses: actions/checkout@v6
-
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
-
-      - name: Validate required env
-        run: |
-          [[ -n "$WXT_WEBSITE_URL" ]] || { echo "Missing WXT_WEBSITE_URL"; exit 1; }
-          [[ -n "$WXT_SUPABASE_URL" ]] || { echo "Missing WXT_SUPABASE_URL"; exit 1; }
-          [[ -n "$WXT_SUPABASE_PUBLISHABLE_KEY" ]] || { echo "Missing WXT_SUPABASE_PUBLISHABLE_KEY"; exit 1; }
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Get version
-        id: version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
-
-      - name: Zip extensions
-        run: |
-          bun zip
-          bun zip:firefox
-
-      - name: Create Release
-        run: gh release create v${{ steps.version.outputs.version }} --title "v${{ steps.version.outputs.version }}" --notes "Release v${{ steps.version.outputs.version }}"
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: python3 -B -m unittest discover -s tests -p 'test_firefox_release.py'
+      - name: Exercise the Firefox release and reviewer builds with test inputs
+        run: bun run zip:firefox
         env:
-          GH_TOKEN: ${{ github.token }}
+          WXT_WEBSITE_URL: https://example.org
+          WXT_SUPABASE_URL: https://test.supabase.co
+          WXT_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test_only
 
-      - name: Upload artifacts to release
-        run: gh release upload v${{ steps.version.outputs.version }} .output/*-chrome.zip .output/*-firefox.zip .output/*-sources.zip
+  submit:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Package extensions and verify the Firefox source rebuild
+        env:
+          WXT_WEBSITE_URL: ${{ secrets.WXT_WEBSITE_URL }}
+          WXT_SUPABASE_URL: ${{ secrets.WXT_SUPABASE_URL }}
+          WXT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.WXT_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          bun run zip:firefox
+          bun run zip
+          prefix=".output/superfillai-$version"
+          for artifact in chrome firefox sources; do
+            test -s "$prefix-$artifact.zip"
+          done
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PREFIX=$prefix" >> "$GITHUB_ENV"
+
+      - name: Create release with verified artifacts
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes "Release v$VERSION" \
+            "$PREFIX-chrome.zip" "$PREFIX-firefox.zip" "$PREFIX-sources.zip"
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Submit to stores
-        continue-on-error: true
         run: |
           bun wxt submit \
-            --chrome-zip .output/*-chrome.zip \
-            --firefox-zip .output/*-firefox.zip --firefox-sources-zip .output/*-sources.zip
+            --chrome-zip "$PREFIX-chrome.zip" \
+            --firefox-channel listed \
+            --firefox-zip "$PREFIX-firefox.zip" \
+            --firefox-sources-zip "$PREFIX-sources.zip"
         env:
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
