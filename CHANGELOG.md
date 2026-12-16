@@ -1,5 +1,11 @@
 # superfill.ai
 
+## 1.0.2
+
+### Patch Changes
+
+- Fix interference with Cloudflare Turnstile and other web components by preserving closed shadow roots. Autofill now uses native extension APIs to find fields without changing page behavior.
+
 ## 1.0.1
 
 ### Patch Changes
