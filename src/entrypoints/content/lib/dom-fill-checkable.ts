@@ -1,5 +1,6 @@
 import { buildDomFillResult, type DomFillResult } from "./dom-fill-result";
 import { normalizeFillValue } from "./dom-fill-strategies";
+import { getFieldRoot, getRadioGroupElements } from "./form-controls";
 
 const getRequestedCheckedState = (
   element: HTMLInputElement,
@@ -31,31 +32,6 @@ const getRequestedCheckedState = (
 export const getCheckableActualValue = (element: HTMLInputElement): string =>
   element.checked ? "checked" : "unchecked";
 
-const getRadioSearchRoot = (element: HTMLInputElement): ParentNode => {
-  const root = element.getRootNode();
-  if ("querySelectorAll" in root) {
-    return root as ParentNode;
-  }
-
-  return document;
-};
-
-const getRadioGroupElements = (
-  element: HTMLInputElement,
-): HTMLInputElement[] => {
-  if (element.type !== "radio" || element.name.trim().length === 0) {
-    return [element];
-  }
-
-  return Array.from(
-    getRadioSearchRoot(element).querySelectorAll<HTMLInputElement>(
-      'input[type="radio"]',
-    ),
-  ).filter(
-    (radio) => radio.name === element.name && radio.form === element.form,
-  );
-};
-
 const getRadioOptionLabel = (element: HTMLInputElement): string | null => {
   for (const label of Array.from(element.labels ?? [])) {
     const text = label.textContent?.trim();
@@ -65,7 +41,7 @@ const getRadioOptionLabel = (element: HTMLInputElement): string | null => {
   }
 
   if (element.id) {
-    const explicitLabel = document.querySelector<HTMLLabelElement>(
+    const explicitLabel = getFieldRoot(element).querySelector<HTMLLabelElement>(
       `label[for="${CSS.escape(element.id)}"]`,
     );
     const text = explicitLabel?.textContent?.trim();

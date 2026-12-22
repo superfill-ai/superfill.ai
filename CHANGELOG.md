@@ -4,7 +4,7 @@
 
 ### Patch Changes
 
-- Recognize form labels and hints that span multiple elements, and keep labels inside web components separate from matching IDs on the surrounding page.
+- Recognize form labels and hints that span multiple elements. Keep labels and radio groups separate when web components reuse IDs or field names from the surrounding page.
 
 ## 1.0.3
 

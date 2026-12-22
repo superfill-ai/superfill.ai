@@ -45,6 +45,32 @@ describe("form parsing fixtures", () => {
     ]);
   });
 
+  test("keeps nonbreaking spaces inside ARIA reference IDs", async () => {
+    const { fields } = await detectDocument(`
+      <span id="field&#160;title">City</span>
+      <span id="hint&#160;city">Current residence</span>
+      <input name="place" aria-labelledby="field&#160;title" aria-describedby="hint&#160;city" />
+    `);
+
+    expect(fields).toHaveLength(1);
+    expect(fields[0].metadata.labelAria).toBe("City");
+    expect(fields[0].metadata.helperText).toBe("Current residence");
+  });
+
+  test("separates radio groups with the same name but different forms", async () => {
+    const { fields } = await detectDocument(`
+      <form><input type="radio" name="method" value="a" aria-label="Pickup" checked /></form>
+      <form><input type="radio" name="method" value="b" aria-label="Courier" checked /></form>
+    `);
+    expect(fields.map((field) => field.metadata.currentValue)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(fields.map((field) => field.metadata.options?.length)).toEqual([
+      1, 1,
+    ]);
+  });
+
   test("keeps direct labels and falls back when no description resolves", async () => {
     const { fields } = await detectDocument(`
       <form>

@@ -6,6 +6,7 @@ import type {
   FormFieldElement,
   SelectOption,
 } from "@/types/autofill";
+import { getFieldRoot, getRadioGroupElements } from "./form-controls";
 
 export const DOM_CACHE = {
   computedStyles: new WeakMap<Element, CSSStyleDeclaration>(),
@@ -275,16 +276,11 @@ export class FieldAnalyzer {
     };
   }
 
-  private getLabelRoot(element: Element): Document | ShadowRoot {
-    const root = element.getRootNode();
-    return root instanceof ShadowRoot ? root : element.ownerDocument;
-  }
-
   private referencedText(element: Element, ids: string | null): string | null {
     if (!ids) return null;
-    const root = this.getLabelRoot(element);
+    const root = getFieldRoot(element);
     const text = ids
-      .split(/\s+/)
+      .split(/[\t\n\f\r ]+/)
       .map((id) => root.getElementById(id)?.textContent)
       .join(" ");
     return this.cleanText(text);
@@ -292,7 +288,7 @@ export class FieldAnalyzer {
 
   private findExplicitLabel(element: FormFieldElement): string | null {
     if (element.id) {
-      const label = this.getLabelRoot(element).querySelector<HTMLLabelElement>(
+      const label = getFieldRoot(element).querySelector<HTMLLabelElement>(
         `label[for="${CSS.escape(element.id)}"]`,
       );
       if (label) {
@@ -373,7 +369,7 @@ export class FieldAnalyzer {
     const threshold = direction === "top" ? 100 : 200;
     const candidates: Array<{ element: Element; distance: number }> = [];
 
-    const root = this.getLabelRoot(element);
+    const root = getFieldRoot(element);
     const walker = element.ownerDocument.createTreeWalker(
       root instanceof ShadowRoot ? root : root.body,
       NodeFilter.SHOW_TEXT,
@@ -531,7 +527,7 @@ export class FieldAnalyzer {
       }
       if (element.type === "radio") {
         return (
-          this.getRadioGroupElements(element).find((radio) => radio.checked)
+          getRadioGroupElements(element).find((radio) => radio.checked)
             ?.value || ""
         );
       }
@@ -587,7 +583,7 @@ export class FieldAnalyzer {
     }
 
     if (fieldType === "radio" && element instanceof HTMLInputElement) {
-      const options = this.getRadioGroupElements(element).map((radio) => ({
+      const options = getRadioGroupElements(element).map((radio) => ({
         value: radio.value || this.getRadioOptionLabel(radio) || "on",
         label: this.getRadioOptionLabel(radio),
         element: radio,
@@ -597,24 +593,6 @@ export class FieldAnalyzer {
     }
 
     return {};
-  }
-
-  private getRadioGroupElements(element: HTMLInputElement): HTMLInputElement[] {
-    if (element.type !== "radio") {
-      return [element];
-    }
-
-    const root = element.form ?? document;
-    const name = element.name;
-    if (!name) {
-      return [element];
-    }
-
-    return Array.from(
-      root.querySelectorAll<HTMLInputElement>(
-        `input[type="radio"][name="${CSS.escape(name)}"]`,
-      ),
-    );
   }
 
   private getRadioOptionLabel(element: HTMLInputElement): string | null {
@@ -629,7 +607,7 @@ export class FieldAnalyzer {
     }
 
     if (element.id) {
-      const label = this.getLabelRoot(element).querySelector<HTMLLabelElement>(
+      const label = getFieldRoot(element).querySelector<HTMLLabelElement>(
         `label[for="${CSS.escape(element.id)}"]`,
       );
       if (label) {
