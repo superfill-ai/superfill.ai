@@ -574,7 +574,7 @@ export class FieldAnalyzer {
 
     if (fieldType === "radio" && element instanceof HTMLInputElement) {
       const options = getRadioGroupElements(element).map((radio) => {
-        const label = getRadioOptionLabel(radio);
+        const label = cleanText(getRadioOptionLabel(radio) ?? "");
         return { value: radio.value || label || "on", label, element: radio };
       });
 

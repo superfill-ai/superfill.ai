@@ -44,24 +44,9 @@ export function findAriaLabel(element: Element): string | null {
 }
 
 export function getRadioOptionLabel(element: HTMLInputElement): string | null {
-  const parentLabel = element.closest("label");
-  if (parentLabel) {
-    const clone = parentLabel.cloneNode(true) as HTMLLabelElement;
-    for (const input of clone.querySelectorAll("input")) {
-      input.remove();
-    }
-    const text = cleanText(clone.textContent || "");
+  for (const label of element.labels ?? []) {
+    const text = label.textContent?.trim();
     if (text) return text;
-  }
-
-  if (element.id) {
-    const label = getFieldRoot(element).querySelector<HTMLLabelElement>(
-      `label[for="${CSS.escape(element.id)}"]`,
-    );
-    if (label) {
-      const text = cleanText(label.textContent || "");
-      if (text) return text;
-    }
   }
 
   return findAriaLabel(element);

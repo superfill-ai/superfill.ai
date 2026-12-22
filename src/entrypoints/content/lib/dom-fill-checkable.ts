@@ -1,6 +1,10 @@
 import { buildDomFillResult, type DomFillResult } from "./dom-fill-result";
 import { normalizeFillValue } from "./dom-fill-strategies";
-import { getRadioGroupElements, getRadioOptionLabel } from "./form-controls";
+import {
+  cleanText,
+  getRadioGroupElements,
+  getRadioOptionLabel,
+} from "./form-controls";
 
 const getRequestedCheckedState = (
   element: HTMLInputElement,
@@ -37,10 +41,12 @@ const radioMatchesRequestedValue = (
   requestedValue: string,
 ): boolean => {
   const normalizedRequestedValue = normalizeFillValue(requestedValue);
+  const label = getRadioOptionLabel(element);
   const candidates = [
     element.value,
     element.id,
-    getRadioOptionLabel(element),
+    label,
+    cleanText(label ?? ""),
   ].filter(
     (candidate): candidate is string =>
       candidate !== null && candidate.trim().length > 0,
