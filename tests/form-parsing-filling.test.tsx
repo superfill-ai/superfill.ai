@@ -98,6 +98,20 @@ describe("form parsing fixtures", () => {
     ]);
   });
 
+  test("does not let a radio borrow a neighboring group's legend", async () => {
+    const { fields } = await detectDocument(`
+      <input type="radio" name="contact" aria-label="Work" />
+      <fieldset>
+        <legend>Delivery method</legend>
+        <label><input type="radio" name="delivery" value="a" />Pickup</label>
+        <label><input type="radio" name="delivery" value="b" />Courier</label>
+      </fieldset>
+    `);
+    expect(
+      fields.map(({ metadata }) => metadata.labelTag ?? metadata.labelAria),
+    ).toEqual(["Work", "Delivery method"]);
+  });
+
   test("keeps direct labels and falls back when no description resolves", async () => {
     const { fields } = await detectDocument(`
       <form>

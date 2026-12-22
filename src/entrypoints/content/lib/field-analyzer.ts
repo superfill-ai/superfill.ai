@@ -320,11 +320,18 @@ export class FieldAnalyzer {
       if (text) return text;
     }
 
+    const members = new Set(getRadioGroupElements(element));
+    if (members.size < 2) return null;
+
     let container = element.parentElement;
     let depth = 0;
     while (container && depth < 5) {
-      const radios = container.querySelectorAll('input[type="radio"]');
+      const radios = container.querySelectorAll<HTMLInputElement>(
+        'input[type="radio"]',
+      );
       if (radios.length > 1) {
+        if (Array.from(radios).some((radio) => !members.has(radio)))
+          return null;
         const candidate = container.querySelector(
           'legend, [class*="question"], [class*="label"], [class*="title"], [class*="heading"]',
         );
