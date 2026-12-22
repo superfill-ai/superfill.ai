@@ -47,7 +47,7 @@ describe("form parsing fixtures", () => {
   });
 
   test("distinguishes the radio group question from each option's label", async () => {
-    const { fields } = await detectDocument(`
+    const { fields, service } = await detectDocument(`
       <div role="radiogroup" aria-labelledby="question subject">
         <span id="question">Preferred</span><span id="subject">contact</span>
         <span id="work">Work</span><span id="home">Home</span><span id="number">phone</span>
@@ -61,6 +61,15 @@ describe("form parsing fixtures", () => {
       "Work phone",
       "Home phone",
     ]);
+    const result = await handleFill(
+      [{ fieldOpid: fields[0].opid, value: "Home phone" }],
+      { isMainFrame: true },
+      service,
+    );
+    expect(result.succeeded).toBe(1);
+    expect(
+      requiredElement(document, "input:checked", HTMLInputElement).value,
+    ).toBe("b");
   });
 
   test("keeps nonbreaking spaces inside ARIA reference IDs", async () => {

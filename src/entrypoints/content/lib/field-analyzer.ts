@@ -6,7 +6,14 @@ import type {
   FormFieldElement,
   SelectOption,
 } from "@/types/autofill";
-import { getFieldRoot, getRadioGroupElements } from "./form-controls";
+import {
+  cleanText,
+  findAriaLabel,
+  getFieldRoot,
+  getRadioGroupElements,
+  getRadioOptionLabel,
+  referencedText,
+} from "./form-controls";
 
 export const DOM_CACHE = {
   computedStyles: new WeakMap<Element, CSSStyleDeclaration>(),
@@ -269,21 +276,11 @@ export class FieldAnalyzer {
     return {
       labelTag: radioGroupLabel ?? this.findExplicitLabel(element),
       labelData: element.getAttribute("data-label") || null,
-      labelAria: this.findAriaLabel(element),
+      labelAria: findAriaLabel(element),
       labelLeft: this.findPositionalLabel(element, "left"),
       labelTop: this.findPositionalLabel(element, "top"),
       helperText: this.findHelperText(element),
     };
-  }
-
-  private referencedText(element: Element, ids: string | null): string | null {
-    if (!ids) return null;
-    const root = getFieldRoot(element);
-    const text = ids
-      .split(/[\t\n\f\r ]+/)
-      .map((id) => root.getElementById(id)?.textContent)
-      .join(" ");
-    return this.cleanText(text);
   }
 
   private findExplicitLabel(element: FormFieldElement): string | null {
@@ -292,7 +289,7 @@ export class FieldAnalyzer {
         `label[for="${CSS.escape(element.id)}"]`,
       );
       if (label) {
-        return this.cleanText(label.textContent || "");
+        return cleanText(label.textContent || "");
       }
     }
 
@@ -303,30 +300,23 @@ export class FieldAnalyzer {
       for (const input of Array.from(inputs)) {
         input.remove();
       }
-      return this.cleanText(clone.textContent || "");
+      return cleanText(clone.textContent || "");
     }
 
     return null;
-  }
-
-  private findAriaLabel(element: Element): string | null {
-    return (
-      this.cleanText(element.getAttribute("aria-label") ?? "") ??
-      this.referencedText(element, element.getAttribute("aria-labelledby"))
-    );
   }
 
   private findRadioGroupLabel(element: HTMLInputElement): string | null {
     const fieldset = element.closest("fieldset");
     const legend = fieldset?.querySelector("legend");
     if (legend) {
-      const text = this.cleanText(legend.textContent || "");
+      const text = cleanText(legend.textContent || "");
       if (text) return text;
     }
 
     const group = element.closest('[role="group"], [role="radiogroup"]');
     if (group) {
-      const text = this.findAriaLabel(group);
+      const text = findAriaLabel(group);
       if (text) return text;
     }
 
@@ -339,13 +329,13 @@ export class FieldAnalyzer {
           'legend, [class*="question"], [class*="label"], [class*="title"], [class*="heading"]',
         );
         if (candidate && !candidate.querySelector('input[type="radio"]')) {
-          const text = this.cleanText(candidate.textContent || "");
+          const text = cleanText(candidate.textContent || "");
           if (text) return text;
         }
 
         const previous = container.previousElementSibling;
         if (previous) {
-          const text = this.cleanText(previous.textContent || "");
+          const text = cleanText(previous.textContent || "");
           if (text) return text;
         }
       }
@@ -451,7 +441,7 @@ export class FieldAnalyzer {
     }
 
     candidates.sort((a, b) => a.distance - b.distance);
-    const label = this.cleanText(candidates[0].element.textContent || "");
+    const label = cleanText(candidates[0].element.textContent || "");
 
     this.labelCache.set(element, label);
     return label;
@@ -498,7 +488,7 @@ export class FieldAnalyzer {
   }
 
   private findHelperText(element: FormFieldElement): string | null {
-    const description = this.referencedText(
+    const description = referencedText(
       element,
       element.getAttribute("aria-describedby"),
     );
@@ -510,7 +500,7 @@ export class FieldAnalyzer {
         '[class*="help"], [class*="hint"], [class*="description"]',
       );
       if (helper && helper !== element) {
-        return this.cleanText(helper.textContent || "");
+        return cleanText(helper.textContent || "");
       }
     }
 
@@ -575,7 +565,7 @@ export class FieldAnalyzer {
     if (element instanceof HTMLSelectElement) {
       const options = Array.from(element.options).map((option) => ({
         value: option.value,
-        label: this.cleanText(option.textContent || ""),
+        label: cleanText(option.textContent || ""),
         element: option,
       }));
 
@@ -583,40 +573,15 @@ export class FieldAnalyzer {
     }
 
     if (fieldType === "radio" && element instanceof HTMLInputElement) {
-      const options = getRadioGroupElements(element).map((radio) => ({
-        value: radio.value || this.getRadioOptionLabel(radio) || "on",
-        label: this.getRadioOptionLabel(radio),
-        element: radio,
-      }));
+      const options = getRadioGroupElements(element).map((radio) => {
+        const label = getRadioOptionLabel(radio);
+        return { value: radio.value || label || "on", label, element: radio };
+      });
 
       return options.length > 0 ? { options } : {};
     }
 
     return {};
-  }
-
-  private getRadioOptionLabel(element: HTMLInputElement): string | null {
-    const parentLabel = element.closest("label");
-    if (parentLabel) {
-      const clone = parentLabel.cloneNode(true) as HTMLLabelElement;
-      for (const input of clone.querySelectorAll("input")) {
-        input.remove();
-      }
-      const text = this.cleanText(clone.textContent || "");
-      if (text) return text;
-    }
-
-    if (element.id) {
-      const label = getFieldRoot(element).querySelector<HTMLLabelElement>(
-        `label[for="${CSS.escape(element.id)}"]`,
-      );
-      if (label) {
-        const text = this.cleanText(label.textContent || "");
-        if (text) return text;
-      }
-    }
-
-    return this.findAriaLabel(element);
   }
 
   private inferFieldPurposeFromMetadata(
@@ -637,14 +602,5 @@ export class FieldAnalyzer {
       htmlName: metadata.name,
       htmlId: metadata.id,
     });
-  }
-
-  private cleanText(text: string): string | null {
-    const cleaned = text
-      .replace(/[\n\r\t]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    return cleaned.length > 0 && cleaned.length < 200 ? cleaned : null;
   }
 }

@@ -1,6 +1,6 @@
 import { buildDomFillResult, type DomFillResult } from "./dom-fill-result";
 import { normalizeFillValue } from "./dom-fill-strategies";
-import { getFieldRoot, getRadioGroupElements } from "./form-controls";
+import { getRadioGroupElements, getRadioOptionLabel } from "./form-controls";
 
 const getRequestedCheckedState = (
   element: HTMLInputElement,
@@ -31,27 +31,6 @@ const getRequestedCheckedState = (
 
 export const getCheckableActualValue = (element: HTMLInputElement): string =>
   element.checked ? "checked" : "unchecked";
-
-const getRadioOptionLabel = (element: HTMLInputElement): string | null => {
-  for (const label of Array.from(element.labels ?? [])) {
-    const text = label.textContent?.trim();
-    if (text) {
-      return text;
-    }
-  }
-
-  if (element.id) {
-    const explicitLabel = getFieldRoot(element).querySelector<HTMLLabelElement>(
-      `label[for="${CSS.escape(element.id)}"]`,
-    );
-    const text = explicitLabel?.textContent?.trim();
-    if (text) {
-      return text;
-    }
-  }
-
-  return null;
-};
 
 const radioMatchesRequestedValue = (
   element: HTMLInputElement,
