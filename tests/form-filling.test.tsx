@@ -144,6 +144,46 @@ describe("form filling fixtures", () => {
     expect(result.outcomes[0]?.verified).toBe(false);
   });
 
+  test("matches long radio labels without sending oversized option metadata", async () => {
+    const label = "A".repeat(200);
+    const { service, fields } = await detectDocument(`
+      <fieldset>
+        <legend>Delivery method</legend>
+        <label><input type="radio" name="delivery" value="a" />Standard</label>
+        <label><input type="radio" name="delivery" value="b" />${label}</label>
+      </fieldset>
+    `);
+    expect(fields[0].metadata.options?.[1].label).toBeNull();
+    const result = await handleFill(
+      [{ fieldOpid: fields[0].opid, value: label }],
+      { isMainFrame: true },
+      service,
+    );
+    expect(result.succeeded).toBe(1);
+    expect(
+      requiredElement(document, "input:checked", HTMLInputElement).value,
+    ).toBe("b");
+  });
+
+  test("skips empty associated labels when matching a radio by name", async () => {
+    const { service, fields } = await detectDocument(`
+      <fieldset>
+        <legend>Contact preference</legend>
+        <label for="r"></label><label for="r">Home</label>
+        <input id="r" type="radio" name="contact" value="b" />
+      </fieldset>
+    `);
+    const result = await handleFill(
+      [{ fieldOpid: fields[0].opid, value: "Home" }],
+      { isMainFrame: true },
+      service,
+    );
+    expect(result.succeeded).toBe(1);
+    expect(requiredElement(document, "#r", HTMLInputElement).checked).toBe(
+      true,
+    );
+  });
+
   test("returns skipped outcomes when a field is missing from the cache", async () => {
     const { fields } = await detectDocument(`
       <form id="missing-cache">

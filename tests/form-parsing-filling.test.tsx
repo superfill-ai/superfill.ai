@@ -10,6 +10,121 @@ import {
 } from "./form-test-helpers";
 
 describe("form parsing fixtures", () => {
+  test("sends only option values and labels in form snapshots", async () => {
+    const html = `
+      <form>
+        <label for="color">Color</label>
+        <select id="color"><option value="r">Red</option></select>
+        <input type="radio" name="size" aria-label="Small" value="s" />
+      </form>
+    `;
+    const { forms } = await detectDocument(html);
+    const frame = await detectSerializedFrame(html, 12);
+    for (const snapshot of [forms, frame]) {
+      expect(snapshot[0].fields.map((field) => field.metadata.options)).toEqual(
+        [[{ value: "r", label: "Red" }], [{ value: "s", label: "Small" }]],
+      );
+      expect(structuredClone(snapshot)).toEqual(snapshot);
+    }
+  });
+
+  test("uses ARIA references in the specified order and skips missing IDs", async () => {
+    const { fields } = await detectDocument(`
+      <form>
+        <span id="part">name</span>
+        <span id="prefix"> First </span>
+        <span id="example">e.g. Ada</span>
+        <span id="hint">As on your ID</span>
+        <input aria-labelledby="prefix   missing part"
+               aria-describedby="hint missing example" />
+      </form>
+    `);
+
+    expect(fields).toHaveLength(1);
+    expect(fields[0].metadata.labelAria).toBe("First name");
+    expect(fields[0].metadata.fieldPurpose).toBe("name.first");
+    expect(fields[0].metadata.helperText).toBe("As on your ID e.g. Ada");
+  });
+
+  test("distinguishes the radio group question from each option's label", async () => {
+    const { fields, service } = await detectDocument(`
+      <div role="radiogroup" aria-labelledby="question subject">
+        <span id="question">Preferred</span><span id="subject">contact</span>
+        <span id="work">Work</span><span id="home">Home</span><span id="number">phone</span>
+        <input type="radio" name="contact" value="a" aria-labelledby="work number" />
+        <input type="radio" name="contact" value="b" aria-labelledby="home number" />
+      </div>
+    `);
+
+    expect(fields[0].metadata.labelTag).toBe("Preferred contact");
+    expect(fields[0].metadata.options?.map((option) => option.label)).toEqual([
+      "Work phone",
+      "Home phone",
+    ]);
+    const result = await handleFill(
+      [{ fieldOpid: fields[0].opid, value: "Home phone" }],
+      { isMainFrame: true },
+      service,
+    );
+    expect(result.succeeded).toBe(1);
+    expect(
+      requiredElement(document, "input:checked", HTMLInputElement).value,
+    ).toBe("b");
+  });
+
+  test("keeps nonbreaking spaces inside ARIA reference IDs", async () => {
+    const { fields } = await detectDocument(`
+      <span id="field&#160;title">City</span>
+      <span id="hint&#160;city">Current residence</span>
+      <input name="place" aria-labelledby="field&#160;title" aria-describedby="hint&#160;city" />
+    `);
+
+    expect(fields).toHaveLength(1);
+    expect(fields[0].metadata.labelAria).toBe("City");
+    expect(fields[0].metadata.helperText).toBe("Current residence");
+  });
+
+  test("separates radio groups with the same name but different forms", async () => {
+    const { fields } = await detectDocument(`
+      <form><input type="radio" name="method" value="a" aria-label="Pickup" checked /></form>
+      <form><input type="radio" name="method" value="b" aria-label="Courier" checked /></form>
+    `);
+    expect(fields.map((field) => field.metadata.currentValue)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(fields.map((field) => field.metadata.options?.length)).toEqual([
+      1, 1,
+    ]);
+  });
+
+  test("does not let a radio borrow a neighboring group's legend", async () => {
+    const { fields } = await detectDocument(`
+      <input type="radio" name="contact" aria-label="Work" />
+      <fieldset>
+        <legend>Delivery method</legend>
+        <label><input type="radio" name="delivery" value="a" />Pickup</label>
+        <label><input type="radio" name="delivery" value="b" />Courier</label>
+      </fieldset>
+    `);
+    expect(
+      fields.map(({ metadata }) => metadata.labelTag ?? metadata.labelAria),
+    ).toEqual(["Work", "Delivery method"]);
+  });
+
+  test("keeps direct labels and falls back when no description resolves", async () => {
+    const { fields } = await detectDocument(`
+      <form>
+        <span id="title">Other label</span>
+        <input aria-label="City" aria-labelledby="title" aria-describedby="missing" />
+        <span class="hint">Where you live</span>
+      </form>
+    `);
+
+    expect(fields[0].metadata.labelAria).toBe("City");
+    expect(fields[0].metadata.helperText).toBe("Where you live");
+  });
+
   test("scopes frame snapshots while preserving duplicate highlight indices across frames", async () => {
     const firstFrame = await detectSerializedFrame(
       `

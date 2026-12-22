@@ -13,7 +13,6 @@ import { createLogger } from "@/lib/logger";
 import type {
   DetectedField,
   DetectedForm,
-  DetectedFormSnapshot,
   DetectFormsResult,
   FieldMetadata,
   FieldOpId,
@@ -22,6 +21,8 @@ import type {
 } from "@/types/autofill";
 import type { FieldAnalyzer } from "./field-analyzer";
 import { DOM_CACHE } from "./field-analyzer";
+import { getRadioGroupElements } from "./form-controls";
+import { serializeForms } from "./iframe-handler";
 
 const logger = createLogger("form-detection-service");
 const ignoredTypes = new Set([
@@ -124,7 +125,11 @@ export class FormDetectionService {
       this.updateCaches(processedForms);
 
       const iframeOffset = this.getIframeOffset(frameInfo);
-      const serializedForms = this.serializeForms(processedForms, iframeOffset);
+      const serializedForms = serializeForms(
+        processedForms,
+        undefined,
+        iframeOffset,
+      );
       const totalFields = processedForms.reduce(
         (sum, form) => sum + form.fields.length,
         0,
@@ -253,35 +258,6 @@ export class FormDetectionService {
         this.fieldCache.set(field.opid, field);
       }
     }
-  }
-
-  private serializeForms(
-    forms: DetectedForm[],
-    iframeOffset: { x: number; y: number },
-  ): DetectedFormSnapshot[] {
-    return forms.map((form) => ({
-      opid: form.opid,
-      action: form.action,
-      method: form.method,
-      name: form.name,
-      fields: form.fields.map((field) => {
-        const { rect, ...metadata } = field.metadata;
-        const transformedRect = {
-          x: (rect.x ?? 0) + iframeOffset.x,
-          y: (rect.y ?? 0) + iframeOffset.y,
-          width: rect.width,
-          height: rect.height,
-        };
-
-        return {
-          opid: field.opid,
-          formOpid: field.formOpid,
-          frameId: undefined,
-          highlightIndex: field.highlightIndex,
-          metadata: { ...metadata, rect: transformedRect },
-        };
-      }),
-    }));
   }
 
   private assignHighlightIndices(forms: DetectedForm[]): void {
@@ -424,23 +400,10 @@ export class FormDetectionService {
       return;
     }
 
-    for (const radio of this.getRadioGroupElements(element)) {
+    for (const radio of getRadioGroupElements(element)) {
       this.detectedElements.add(radio);
       radio.setAttribute("data-superfill-opid", opid);
     }
-  }
-
-  private getRadioGroupElements(element: HTMLInputElement): HTMLInputElement[] {
-    if (element.type !== "radio" || !element.name) {
-      return [element];
-    }
-
-    const root = element.form ?? document;
-    return Array.from(
-      root.querySelectorAll<HTMLInputElement>(
-        `input[type="radio"][name="${CSS.escape(element.name)}"]`,
-      ),
-    );
   }
 
   private isInsideForm(element: Element, forms: HTMLFormElement[]): boolean {

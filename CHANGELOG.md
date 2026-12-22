@@ -1,5 +1,12 @@
 # superfill.ai
 
+## 1.0.4
+
+### Patch Changes
+
+- Recognize form labels and hints that span multiple elements. Keep labels and radio groups separate when web components reuse IDs or field names from the surrounding page.
+- Fix Firefox form detection on pages with radio buttons or dropdowns.
+
 ## 1.0.3
 
 ### Patch Changes

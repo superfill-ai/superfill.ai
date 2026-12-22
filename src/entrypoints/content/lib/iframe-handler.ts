@@ -121,7 +121,7 @@ export const serializeForms = (
     method: form.method,
     name: form.name,
     fields: form.fields.map((field) => {
-      const { rect, ...metadata } = field.metadata;
+      const { rect, options, ...metadata } = field.metadata;
 
       const transformedRect = transformCoordinates(
         {
@@ -141,6 +141,10 @@ export const serializeForms = (
         metadata: {
           ...metadata,
           rect: transformedRect,
+          // Firefox cannot clone live DOM elements across extension messages.
+          ...(options && {
+            options: options.map(({ value, label }) => ({ value, label })),
+          }),
         },
       } satisfies DetectedFormSnapshot["fields"][number];
     }),

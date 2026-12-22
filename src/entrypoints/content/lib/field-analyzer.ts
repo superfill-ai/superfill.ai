@@ -6,6 +6,14 @@ import type {
   FormFieldElement,
   SelectOption,
 } from "@/types/autofill";
+import {
+  cleanText,
+  findAriaLabel,
+  getFieldRoot,
+  getRadioGroupElements,
+  getRadioOptionLabel,
+  referencedText,
+} from "./form-controls";
 
 export const DOM_CACHE = {
   computedStyles: new WeakMap<Element, CSSStyleDeclaration>(),
@@ -268,7 +276,7 @@ export class FieldAnalyzer {
     return {
       labelTag: radioGroupLabel ?? this.findExplicitLabel(element),
       labelData: element.getAttribute("data-label") || null,
-      labelAria: this.findAriaLabel(element),
+      labelAria: findAriaLabel(element),
       labelLeft: this.findPositionalLabel(element, "left"),
       labelTop: this.findPositionalLabel(element, "top"),
       helperText: this.findHelperText(element),
@@ -277,11 +285,11 @@ export class FieldAnalyzer {
 
   private findExplicitLabel(element: FormFieldElement): string | null {
     if (element.id) {
-      const label = document.querySelector<HTMLLabelElement>(
+      const label = getFieldRoot(element).querySelector<HTMLLabelElement>(
         `label[for="${CSS.escape(element.id)}"]`,
       );
       if (label) {
-        return this.cleanText(label.textContent || "");
+        return cleanText(label.textContent || "");
       }
     }
 
@@ -292,24 +300,7 @@ export class FieldAnalyzer {
       for (const input of Array.from(inputs)) {
         input.remove();
       }
-      return this.cleanText(clone.textContent || "");
-    }
-
-    return null;
-  }
-
-  private findAriaLabel(element: FormFieldElement): string | null {
-    const ariaLabel = element.getAttribute("aria-label");
-    if (ariaLabel) {
-      return this.cleanText(ariaLabel);
-    }
-
-    const ariaLabelledBy = element.getAttribute("aria-labelledby");
-    if (ariaLabelledBy) {
-      const labelElement = document.getElementById(ariaLabelledBy);
-      if (labelElement) {
-        return this.cleanText(labelElement.textContent || "");
-      }
+      return cleanText(clone.textContent || "");
     }
 
     return null;
@@ -319,45 +310,39 @@ export class FieldAnalyzer {
     const fieldset = element.closest("fieldset");
     const legend = fieldset?.querySelector("legend");
     if (legend) {
-      const text = this.cleanText(legend.textContent || "");
+      const text = cleanText(legend.textContent || "");
       if (text) return text;
     }
 
     const group = element.closest('[role="group"], [role="radiogroup"]');
     if (group) {
-      const ariaLabel = group.getAttribute("aria-label");
-      if (ariaLabel) {
-        const text = this.cleanText(ariaLabel);
-        if (text) return text;
-      }
-
-      const labelledBy = group.getAttribute("aria-labelledby");
-      if (labelledBy) {
-        const text = labelledBy
-          .split(/\s+/)
-          .map((id) => document.getElementById(id)?.textContent ?? "")
-          .join(" ");
-        const cleaned = this.cleanText(text);
-        if (cleaned) return cleaned;
-      }
+      const text = findAriaLabel(group);
+      if (text) return text;
     }
+
+    const members = new Set(getRadioGroupElements(element));
+    if (members.size < 2) return null;
 
     let container = element.parentElement;
     let depth = 0;
     while (container && depth < 5) {
-      const radios = container.querySelectorAll('input[type="radio"]');
+      const radios = container.querySelectorAll<HTMLInputElement>(
+        'input[type="radio"]',
+      );
       if (radios.length > 1) {
+        if (Array.from(radios).some((radio) => !members.has(radio)))
+          return null;
         const candidate = container.querySelector(
           'legend, [class*="question"], [class*="label"], [class*="title"], [class*="heading"]',
         );
         if (candidate && !candidate.querySelector('input[type="radio"]')) {
-          const text = this.cleanText(candidate.textContent || "");
+          const text = cleanText(candidate.textContent || "");
           if (text) return text;
         }
 
         const previous = container.previousElementSibling;
         if (previous) {
-          const text = this.cleanText(previous.textContent || "");
+          const text = cleanText(previous.textContent || "");
           if (text) return text;
         }
       }
@@ -381,8 +366,9 @@ export class FieldAnalyzer {
     const threshold = direction === "top" ? 100 : 200;
     const candidates: Array<{ element: Element; distance: number }> = [];
 
-    const walker = document.createTreeWalker(
-      document.body,
+    const root = getFieldRoot(element);
+    const walker = element.ownerDocument.createTreeWalker(
+      root instanceof ShadowRoot ? root : root.body,
       NodeFilter.SHOW_TEXT,
       {
         acceptNode: (node) => {
@@ -462,7 +448,7 @@ export class FieldAnalyzer {
     }
 
     candidates.sort((a, b) => a.distance - b.distance);
-    const label = this.cleanText(candidates[0].element.textContent || "");
+    const label = cleanText(candidates[0].element.textContent || "");
 
     this.labelCache.set(element, label);
     return label;
@@ -509,13 +495,11 @@ export class FieldAnalyzer {
   }
 
   private findHelperText(element: FormFieldElement): string | null {
-    const describedBy = element.getAttribute("aria-describedby");
-    if (describedBy) {
-      const helperElement = document.getElementById(describedBy);
-      if (helperElement) {
-        return this.cleanText(helperElement.textContent || "");
-      }
-    }
+    const description = referencedText(
+      element,
+      element.getAttribute("aria-describedby"),
+    );
+    if (description) return description;
 
     const parent = element.parentElement;
     if (parent) {
@@ -523,7 +507,7 @@ export class FieldAnalyzer {
         '[class*="help"], [class*="hint"], [class*="description"]',
       );
       if (helper && helper !== element) {
-        return this.cleanText(helper.textContent || "");
+        return cleanText(helper.textContent || "");
       }
     }
 
@@ -540,7 +524,7 @@ export class FieldAnalyzer {
       }
       if (element.type === "radio") {
         return (
-          this.getRadioGroupElements(element).find((radio) => radio.checked)
+          getRadioGroupElements(element).find((radio) => radio.checked)
             ?.value || ""
         );
       }
@@ -588,7 +572,7 @@ export class FieldAnalyzer {
     if (element instanceof HTMLSelectElement) {
       const options = Array.from(element.options).map((option) => ({
         value: option.value,
-        label: this.cleanText(option.textContent || ""),
+        label: cleanText(option.textContent || ""),
         element: option,
       }));
 
@@ -596,58 +580,15 @@ export class FieldAnalyzer {
     }
 
     if (fieldType === "radio" && element instanceof HTMLInputElement) {
-      const options = this.getRadioGroupElements(element).map((radio) => ({
-        value: radio.value || this.getRadioOptionLabel(radio) || "on",
-        label: this.getRadioOptionLabel(radio),
-        element: radio,
-      }));
+      const options = getRadioGroupElements(element).map((radio) => {
+        const label = cleanText(getRadioOptionLabel(radio) ?? "");
+        return { value: radio.value || label || "on", label, element: radio };
+      });
 
       return options.length > 0 ? { options } : {};
     }
 
     return {};
-  }
-
-  private getRadioGroupElements(element: HTMLInputElement): HTMLInputElement[] {
-    if (element.type !== "radio") {
-      return [element];
-    }
-
-    const root = element.form ?? document;
-    const name = element.name;
-    if (!name) {
-      return [element];
-    }
-
-    return Array.from(
-      root.querySelectorAll<HTMLInputElement>(
-        `input[type="radio"][name="${CSS.escape(name)}"]`,
-      ),
-    );
-  }
-
-  private getRadioOptionLabel(element: HTMLInputElement): string | null {
-    const parentLabel = element.closest("label");
-    if (parentLabel) {
-      const clone = parentLabel.cloneNode(true) as HTMLLabelElement;
-      for (const input of clone.querySelectorAll("input")) {
-        input.remove();
-      }
-      const text = this.cleanText(clone.textContent || "");
-      if (text) return text;
-    }
-
-    if (element.id) {
-      const label = document.querySelector<HTMLLabelElement>(
-        `label[for="${CSS.escape(element.id)}"]`,
-      );
-      if (label) {
-        const text = this.cleanText(label.textContent || "");
-        if (text) return text;
-      }
-    }
-
-    return this.cleanText(element.getAttribute("aria-label") || "");
   }
 
   private inferFieldPurposeFromMetadata(
@@ -668,14 +609,5 @@ export class FieldAnalyzer {
       htmlName: metadata.name,
       htmlId: metadata.id,
     });
-  }
-
-  private cleanText(text: string): string | null {
-    const cleaned = text
-      .replace(/[\n\r\t]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    return cleaned.length > 0 && cleaned.length < 200 ? cleaned : null;
   }
 }
