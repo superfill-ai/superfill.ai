@@ -13,7 +13,6 @@ import { createLogger } from "@/lib/logger";
 import type {
   DetectedField,
   DetectedForm,
-  DetectedFormSnapshot,
   DetectFormsResult,
   FieldMetadata,
   FieldOpId,
@@ -23,6 +22,7 @@ import type {
 import type { FieldAnalyzer } from "./field-analyzer";
 import { DOM_CACHE } from "./field-analyzer";
 import { getRadioGroupElements } from "./form-controls";
+import { serializeForms } from "./iframe-handler";
 
 const logger = createLogger("form-detection-service");
 const ignoredTypes = new Set([
@@ -125,7 +125,11 @@ export class FormDetectionService {
       this.updateCaches(processedForms);
 
       const iframeOffset = this.getIframeOffset(frameInfo);
-      const serializedForms = this.serializeForms(processedForms, iframeOffset);
+      const serializedForms = serializeForms(
+        processedForms,
+        undefined,
+        iframeOffset,
+      );
       const totalFields = processedForms.reduce(
         (sum, form) => sum + form.fields.length,
         0,
@@ -254,35 +258,6 @@ export class FormDetectionService {
         this.fieldCache.set(field.opid, field);
       }
     }
-  }
-
-  private serializeForms(
-    forms: DetectedForm[],
-    iframeOffset: { x: number; y: number },
-  ): DetectedFormSnapshot[] {
-    return forms.map((form) => ({
-      opid: form.opid,
-      action: form.action,
-      method: form.method,
-      name: form.name,
-      fields: form.fields.map((field) => {
-        const { rect, ...metadata } = field.metadata;
-        const transformedRect = {
-          x: (rect.x ?? 0) + iframeOffset.x,
-          y: (rect.y ?? 0) + iframeOffset.y,
-          width: rect.width,
-          height: rect.height,
-        };
-
-        return {
-          opid: field.opid,
-          formOpid: field.formOpid,
-          frameId: undefined,
-          highlightIndex: field.highlightIndex,
-          metadata: { ...metadata, rect: transformedRect },
-        };
-      }),
-    }));
   }
 
   private assignHighlightIndices(forms: DetectedForm[]): void {

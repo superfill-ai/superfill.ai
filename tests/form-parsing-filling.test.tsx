@@ -10,6 +10,24 @@ import {
 } from "./form-test-helpers";
 
 describe("form parsing fixtures", () => {
+  test("sends only option values and labels in form snapshots", async () => {
+    const html = `
+      <form>
+        <label for="color">Color</label>
+        <select id="color"><option value="r">Red</option></select>
+        <input type="radio" name="size" aria-label="Small" value="s" />
+      </form>
+    `;
+    const { forms } = await detectDocument(html);
+    const frame = await detectSerializedFrame(html, 12);
+    for (const snapshot of [forms, frame]) {
+      expect(snapshot[0].fields.map((field) => field.metadata.options)).toEqual(
+        [[{ value: "r", label: "Red" }], [{ value: "s", label: "Small" }]],
+      );
+      expect(structuredClone(snapshot)).toEqual(snapshot);
+    }
+  });
+
   test("uses ARIA references in the specified order and skips missing IDs", async () => {
     const { fields } = await detectDocument(`
       <form>
