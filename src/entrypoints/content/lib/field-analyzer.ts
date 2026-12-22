@@ -275,9 +275,24 @@ export class FieldAnalyzer {
     };
   }
 
+  private getLabelRoot(element: Element): Document | ShadowRoot {
+    const root = element.getRootNode();
+    return root instanceof ShadowRoot ? root : element.ownerDocument;
+  }
+
+  private referencedText(element: Element, ids: string | null): string | null {
+    if (!ids) return null;
+    const root = this.getLabelRoot(element);
+    const text = ids
+      .split(/\s+/)
+      .map((id) => root.getElementById(id)?.textContent)
+      .join(" ");
+    return this.cleanText(text);
+  }
+
   private findExplicitLabel(element: FormFieldElement): string | null {
     if (element.id) {
-      const label = document.querySelector<HTMLLabelElement>(
+      const label = this.getLabelRoot(element).querySelector<HTMLLabelElement>(
         `label[for="${CSS.escape(element.id)}"]`,
       );
       if (label) {
@@ -298,21 +313,11 @@ export class FieldAnalyzer {
     return null;
   }
 
-  private findAriaLabel(element: FormFieldElement): string | null {
-    const ariaLabel = element.getAttribute("aria-label");
-    if (ariaLabel) {
-      return this.cleanText(ariaLabel);
-    }
-
-    const ariaLabelledBy = element.getAttribute("aria-labelledby");
-    if (ariaLabelledBy) {
-      const labelElement = document.getElementById(ariaLabelledBy);
-      if (labelElement) {
-        return this.cleanText(labelElement.textContent || "");
-      }
-    }
-
-    return null;
+  private findAriaLabel(element: Element): string | null {
+    return (
+      this.cleanText(element.getAttribute("aria-label") ?? "") ??
+      this.referencedText(element, element.getAttribute("aria-labelledby"))
+    );
   }
 
   private findRadioGroupLabel(element: HTMLInputElement): string | null {
@@ -325,21 +330,8 @@ export class FieldAnalyzer {
 
     const group = element.closest('[role="group"], [role="radiogroup"]');
     if (group) {
-      const ariaLabel = group.getAttribute("aria-label");
-      if (ariaLabel) {
-        const text = this.cleanText(ariaLabel);
-        if (text) return text;
-      }
-
-      const labelledBy = group.getAttribute("aria-labelledby");
-      if (labelledBy) {
-        const text = labelledBy
-          .split(/\s+/)
-          .map((id) => document.getElementById(id)?.textContent ?? "")
-          .join(" ");
-        const cleaned = this.cleanText(text);
-        if (cleaned) return cleaned;
-      }
+      const text = this.findAriaLabel(group);
+      if (text) return text;
     }
 
     let container = element.parentElement;
@@ -381,8 +373,9 @@ export class FieldAnalyzer {
     const threshold = direction === "top" ? 100 : 200;
     const candidates: Array<{ element: Element; distance: number }> = [];
 
-    const walker = document.createTreeWalker(
-      document.body,
+    const root = this.getLabelRoot(element);
+    const walker = element.ownerDocument.createTreeWalker(
+      root instanceof ShadowRoot ? root : root.body,
       NodeFilter.SHOW_TEXT,
       {
         acceptNode: (node) => {
@@ -509,13 +502,11 @@ export class FieldAnalyzer {
   }
 
   private findHelperText(element: FormFieldElement): string | null {
-    const describedBy = element.getAttribute("aria-describedby");
-    if (describedBy) {
-      const helperElement = document.getElementById(describedBy);
-      if (helperElement) {
-        return this.cleanText(helperElement.textContent || "");
-      }
-    }
+    const description = this.referencedText(
+      element,
+      element.getAttribute("aria-describedby"),
+    );
+    if (description) return description;
 
     const parent = element.parentElement;
     if (parent) {
@@ -638,7 +629,7 @@ export class FieldAnalyzer {
     }
 
     if (element.id) {
-      const label = document.querySelector<HTMLLabelElement>(
+      const label = this.getLabelRoot(element).querySelector<HTMLLabelElement>(
         `label[for="${CSS.escape(element.id)}"]`,
       );
       if (label) {
@@ -647,7 +638,7 @@ export class FieldAnalyzer {
       }
     }
 
-    return this.cleanText(element.getAttribute("aria-label") || "");
+    return this.findAriaLabel(element);
   }
 
   private inferFieldPurposeFromMetadata(

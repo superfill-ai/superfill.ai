@@ -34,6 +34,31 @@ function setup() {
 }
 
 describe("shadow DOM form detection", () => {
+  test("resolves labels and hints inside the field's own shadow root", async () => {
+    installDom(
+      `<label for="field" id="title">Email</label>
+       <span id="hint">Work email</span><profile-card></profile-card>`,
+      "https://fixture.test/shadow-labels",
+    );
+    const root = requiredElement(
+      document,
+      "profile-card",
+      HTMLElement,
+    ).attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <label for="field" id="title">City</label>
+      <span id="hint">Current residence</span>
+      <input id="field" aria-labelledby="title" aria-describedby="hint">
+    `;
+    const service = createService();
+    await detectWithService(service);
+    const [field] = service.getCachedFields();
+    expect(field.metadata.labelTag).toBe("City");
+    expect(field.metadata.labelAria).toBe("City");
+    expect(field.metadata.helperText).toBe("Current residence");
+    expect(field.metadata.fieldPurpose).toBe("city");
+  });
+
   test("fills nested closed roots via the extension API without opening them", async () => {
     const { host, closed, nestedHost, nested } = setup();
     const roots = new Map([

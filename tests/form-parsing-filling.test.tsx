@@ -10,6 +10,54 @@ import {
 } from "./form-test-helpers";
 
 describe("form parsing fixtures", () => {
+  test("uses ARIA references in the specified order and skips missing IDs", async () => {
+    const { fields } = await detectDocument(`
+      <form>
+        <span id="part">name</span>
+        <span id="prefix"> First </span>
+        <span id="example">e.g. Ada</span>
+        <span id="hint">As on your ID</span>
+        <input aria-labelledby="prefix   missing part"
+               aria-describedby="hint missing example" />
+      </form>
+    `);
+
+    expect(fields).toHaveLength(1);
+    expect(fields[0].metadata.labelAria).toBe("First name");
+    expect(fields[0].metadata.fieldPurpose).toBe("name.first");
+    expect(fields[0].metadata.helperText).toBe("As on your ID e.g. Ada");
+  });
+
+  test("distinguishes the radio group question from each option's label", async () => {
+    const { fields } = await detectDocument(`
+      <div role="radiogroup" aria-labelledby="question subject">
+        <span id="question">Preferred</span><span id="subject">contact</span>
+        <span id="work">Work</span><span id="home">Home</span><span id="number">phone</span>
+        <input type="radio" name="contact" value="a" aria-labelledby="work number" />
+        <input type="radio" name="contact" value="b" aria-labelledby="home number" />
+      </div>
+    `);
+
+    expect(fields[0].metadata.labelTag).toBe("Preferred contact");
+    expect(fields[0].metadata.options?.map((option) => option.label)).toEqual([
+      "Work phone",
+      "Home phone",
+    ]);
+  });
+
+  test("keeps direct labels and falls back when no description resolves", async () => {
+    const { fields } = await detectDocument(`
+      <form>
+        <span id="title">Other label</span>
+        <input aria-label="City" aria-labelledby="title" aria-describedby="missing" />
+        <span class="hint">Where you live</span>
+      </form>
+    `);
+
+    expect(fields[0].metadata.labelAria).toBe("City");
+    expect(fields[0].metadata.helperText).toBe("Where you live");
+  });
+
   test("scopes frame snapshots while preserving duplicate highlight indices across frames", async () => {
     const firstFrame = await detectSerializedFrame(
       `
