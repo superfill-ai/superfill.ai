@@ -23,7 +23,7 @@ export default defineConfig({
 
     const baseManifest = {
       name: APP_NAME,
-      version: "1.0.3",
+      version: "1.0.4",
       description: "AI-powered form filling browser extension",
       permissions: [
         "activeTab",

@@ -1,5 +1,11 @@
 # superfill.ai
 
+## 1.0.4
+
+### Patch Changes
+
+- Recognize form labels and hints that span multiple elements, and keep labels inside web components separate from matching IDs on the surrounding page.
+
 ## 1.0.3
 
 ### Patch Changes
